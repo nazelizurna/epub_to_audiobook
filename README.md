@@ -69,6 +69,68 @@ asyncio.run(resume_conversion(start_chapter=1))
 | 6 | Generates audio using `en-US-AvaMultilingualNeural` |
 | 7 | Pauses 5 seconds between requests |
 
+# Chapter Voice Audiobook
+
+Turns a book (`.txt` or `.docx`) into an audiobook with **two voices**. No AI is used: the voice for each chapter is chosen by a letter in its heading.
+
+| Heading | Voice |
+|---|---|
+| `Chapter 2 D` | Male (Andrew) |
+| `Chapter 3 H` | Female (Ava) |
+
+Everything under a heading is read in that voice until the next heading.
+
+## Requirements
+
+- Python 3.9+
+- [ffmpeg](https://ffmpeg.org/) (with ffprobe) on your PATH
+- An internet connection while the audio is made (the voices come from Microsoft via `edge-tts`)
+
+```bash
+pip install edge-tts python-docx
+```
+
+`python-docx` is only needed for `.docx` files.
+
+## Usage
+
+```bash
+python chapter_voice_audiobook.py              # asks for the book file
+python chapter_voice_audiobook.py book.txt     # creates book_audiobook/
+python chapter_voice_audiobook.py book.txt --dry-run   # check chapters and voices first
+```
+
+You get one MP3 per chapter, for example `002 - Chapter 1 D.mp3`.
+
+### Options
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Lists the chapters and their voices; makes no audio |
+| `--m4b` | Also builds one `.m4b` audiobook with chapter markers |
+| `--chapters 1-3,7` | Renders only these chapters |
+| `--rate +10%` | Changes the reading speed |
+| `--swap` | Swaps the voices (D = female, H = male) |
+| `--flat` | Reads dialogue evenly, with no special delivery |
+| `--title`, `--author` | Sets the MP3/M4B tags |
+| `--overwrite` | Re-renders chapters that already exist |
+| `-o FOLDER` | Output folder (default: `<book name>_audiobook`) |
+
+## Heading rules
+
+- Accepted styles: `Chapter 4 - D`, `Chapter 5: H`, `Chapter 6 (D)`, `Chapter 7 H - The Storm`, `Prologue D`, `Epilogue H`.
+- A heading with no letter (`Chapter 8`) keeps the previous chapter's voice.
+- Text before the first heading is read in the female voice (change `DEFAULT_SIDE` in the script).
+- A line such as `* * *` is a scene break (a longer pause).
+- Quoted dialogue gets livelier delivery: questions rise, `!` adds energy, and words like "whispered" or "shouted" change the volume.
+
+## Good to know
+
+- Interrupted runs continue where they stopped, because finished clips are saved in the `.cache` folder inside the output folder.
+- To change the voices, edit `MALE_VOICE` and `FEMALE_VOICE` at the top of the script.
+- The book's text is sent to Microsoft's servers in small pieces to make the speech.
+
+
 ## Troubleshooting
 
 | Issue | Fix |
