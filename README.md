@@ -1,4 +1,4 @@
-# EPUB to Audiobook Converter
+# EPUB to Audiobook Converter (Single POV)
 
 A lightweight Python script that converts EPUB e-books into chapter-by-chapter MP3 audiobooks using Microsoft Edge's free neural text-to-speech voices (via `edge-tts`).
 
@@ -69,7 +69,7 @@ asyncio.run(resume_conversion(start_chapter=1))
 | 6 | Generates audio using `en-US-AvaMultilingualNeural` |
 | 7 | Pauses 5 seconds between requests |
 
-# Chapter Voice Audiobook
+# Chapter Voice Audiobook (DUO POV)
 
 Turns a book (`.txt` or `.docx`) into an audiobook with **two voices**. No AI is used: the voice for each chapter is chosen by a letter in its heading.
 
