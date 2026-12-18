@@ -17,9 +17,11 @@ from pathlib import Path
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
-
-MALE_VOICE = "en-US-AndrewNeural"
-FEMALE_VOICE = "en-US-AvaNeural"
+# ═══════════ VOICES (edit freely) ═══════════
+# Vivienne is a "Multilingual" voice: it guesses the language of each clip by itself. If short
+# clips or names come out with a foreign accent, try "fr-FR-DeniseNeural" instead.
+MALE_VOICE = "fr-FR-HenriNeural"
+FEMALE_VOICE = "fr-FR-VivienneMultilingualNeural"
 
 SIDE_VOICES = {"D": MALE_VOICE, "H": FEMALE_VOICE}     # letter in the heading -> voice
 SIDE_NAMES = {"D": "male", "H": "female"}
@@ -28,9 +30,7 @@ DEFAULT_SIDE = "H"                                      # text before the first 
 SAMPLE_RATE = 24000
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  PROSODY (rate / pitch / volume tweaks for edge-tts)
-# ════════════════════════════════════════════════════════════════════════════
+# ═══════════ PROSODY (rate / pitch / volume tweaks for edge-tts) ═══════════
 @dataclass(frozen=True)
 class Style:
     rate: int = 0
@@ -53,45 +53,55 @@ HEADING_STYLE = Style(rate=-8, pitch=-3, volume=0)
 
 # Stress on an emphasised word: a bit slower, higher and louder.
 EMPHASIS_STYLE = Style(rate=-10, pitch=8, volume=18)
-EMPHASIS_GAP_MS = 40           # tiny gap around a stressed word
-MAX_EMPHASIS_WORDS = 4         # longer italic passages (thoughts, letters, titles) are read normally
+EMPHASIS_GAP_MS = 40
+MAX_EMPHASIS_WORDS = 4         # longer italic passages are read normally
 
 _QUIET = Style(-8, -3, -25)
 _LOUD = Style(8, 4, 25)
 _SAD = Style(-10, -4, -10)
 _ANGRY = Style(6, -2, 14)
 _HAPPY = Style(6, 4, 5)
+
+
+def _w(words: str, st: Style) -> dict[str, Style]:
+    return {w: st for w in words.split()}
+
+
 VERB_STYLES: dict[str, Style] = {
-    **{v: _QUIET for v in ("whispered", "murmured", "breathed", "muttered", "mumbled")},
-    **{v: _LOUD for v in ("shouted", "yelled", "screamed", "shrieked", "roared", "bellowed",
-                          "cried", "exclaimed", "barked", "cheered", "squealed", "yelped")},
-    **{v: _SAD for v in ("sobbed", "wept", "whimpered", "sniffled", "sighed", "groaned", "moaned")},
-    **{v: _ANGRY for v in ("snapped", "snarled", "growled", "hissed", "demanded", "sneered", "retorted")},
-    **{v: _HAPPY for v in ("laughed", "giggled", "chuckled", "grinned", "teased")},
-    "gasped": Style(5, 3, 5),
-    "pleaded": Style(-3, 4, 0),
-    "begged": Style(-3, 4, 0),
-    "asked": Style(0, 1, 0),
-    "wondered": Style(-4, 1, -8),
-    "thought": Style(-4, 0, -12),
+    **_w("murmura murmure murmuré chuchota chuchote chuchoté souffla souffle soufflé "
+         "marmonna marmonne marmonné", _QUIET),
+    **_w("cria crie crié hurla hurle hurlé écria écrie écrié exclama exclame exclamé "
+         "vociféra vocifère tonna rugit beugla", _LOUD),
+    **_w("sanglota sanglote sangloté pleura pleure pleuré gémit geignit soupira soupire soupiré", _SAD),
+    **_w("gronda gronde grogna grogne siffla siffle cracha rétorqua rétorque exigea exige "
+         "ricana ricane", _ANGRY),
+    **_w("rit plaisanta plaisante gloussa glousse taquina sourit", _HAPPY),
+    **_w("haleta halète", Style(5, 3, 5)),
+    **_w("supplia supplie implora implore", Style(-3, 4, 0)),
+    **_w("demanda demande demandé interrogea", Style(0, 1, 0)),
+    **_w("pensa pense songea songe", Style(-4, 0, -12)),
 }
 
-VERBS = ("said|asked|replied|answered|whispered|shouted|yelled|cried|exclaimed|muttered|murmured|"
-         "snapped|demanded|called|added|continued|began|suggested|insisted|declared|sighed|laughed|"
-         "growled|hissed|snarled|screamed|breathed|stammered|stuttered|remarked|observed|explained|"
-         "warned|pleaded|begged|sobbed|retorted|interrupted|whimpered|grumbled|ordered|announced|"
-         "offered|agreed|admitted|wondered|thought|roared|bellowed|giggled|chuckled|scoffed|sneered|"
-         "complained|protested|barked|blurted|gasped|groaned|moaned|mumbled|cheered|teased|urged|"
-         "promised|shrieked|squealed|yelped|whined|cooed|purred|concluded|resumed|panted|sniffled|"
-         "wept|smiled|grinned|nodded|shrugged")
-ADV = r"(?:\s+(?:out|on|back|up|again|then|also|just|finally|\w+ly))*"
-AFTER_1 = re.compile(rf"^\s*[,.;:—-]?\s*(?:(?:he|she|they|we|you|it|I|[A-Z][a-z]+)\s+)?(?P<verb>{VERBS}){ADV}\b")
-BEFORE_2 = re.compile(rf"(?P<verb>{VERBS}){ADV}(?:\s+\w+)?\s*[,:—-]?\s*$")
+_NEUTRAL = ("dit répondit répond répondu ajouta ajoute continua continue reprit reprend expliqua explique "
+            "déclara déclare lança lance annonça annonce protesta proteste insista insiste avoua avoue "
+            "admit balbutia bafouilla proposa propose ordonna ordonne fit répliqua réplique constata observa")
+VERBS = "|".join(sorted(set(VERB_STYLES) | set(_NEUTRAL.split()), key=len, reverse=True))
+ADV = r"(?:\s+(?:alors|encore|enfin|aussi|puis|tout\s+bas|\w+ment))*"
+PRON = r"(?:(?:me|te|lui|leur)\s+|(?:s|m|l|t)['’])?"
+AFTER_1 = re.compile(rf"^\s*[,.;:—–-]?\s*(?:(?:il|elle|ils|elles|on|je|[A-ZÉÈ][\w’'-]+)\s+)?{PRON}"
+                     rf"(?:(?:a|ai|ont|avait|est)\s+)?(?P<verb>{VERBS})\b")
+BEFORE_2 = re.compile(rf"\b(?P<verb>{VERBS}){ADV}(?:\s+\w+)?\s*[,:—–-]?\s*$")
+# narration inserted inside speech: ", dit-il,"  "? demanda Marie."  "! s'écria le garçon."
+INCISE = re.compile(
+    rf"(?:(?<=[,?!…])|(?<=[?!…]\x02))\s+{PRON}(?:{VERBS})"
+    rf"(?:(?:-t)?-(?:il|elle|ils|elles|on|je)\b|\s+(?:(?:le|la|un|une|son|sa)\s+\w+|l['’]\w+|[A-ZÉÈ][\w’'-]*))"
+    rf"[^,.;:!?…»”\"]*[,.;]?")
+DASHES = ("—", "–", "―")
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")
 
 
 def find_verb(before: str, after: str) -> str | None:
-    """Look for a speech verb ('roared', 'whispered', ...) right around a quote."""
+    """Look for a speech verb ('hurla', 'murmura', ...) right around the speech."""
     m = AFTER_1.match(after[:60])
     if not m:
         tail = SENT_SPLIT.split(before.strip()[-140:])[-1] if before.strip() else ""
@@ -105,7 +115,7 @@ def is_shouted(sent: str) -> bool:
 
 
 def punct_style(sent: str) -> Style:
-    t = sent.rstrip("\"”’) ")
+    t = sent.rstrip("\"”’») \u00a0\u202f")
     st = Style()
     if re.search(r"(\?!|!\?|!{2,}|\?{2,})$", t):
         st += Style(4, 3, 10)
@@ -120,22 +130,17 @@ def punct_style(sent: str) -> Style:
     return st
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  Emphasis markers
-#  Italic/bold/*word* are turned into two invisible control characters while
-#  reading the book, and used later to stress those words.
-# ════════════════════════════════════════════════════════════════════════════
+# ═══════════ Emphasis markers ═══════════
 EM_OPEN, EM_CLOSE = "\x01", "\x02"
 _MARKS = re.compile(r"[\x01\x02]")
 _MD_EMPH = re.compile(r"(?<![\w*_])([*_]{1,2})(?=[^\s*_])(.+?)(?<=[^\s*_])\1(?![\w*_])")
 
-# Words in capitals that must stay capitals (read as letters). Everything else in
-# CAPS is spoken as a normal word, otherwise the voice may spell it out ("N-O").
-ACRONYMS = {"OK", "TV", "FBI", "CIA", "NSA", "USA", "UK", "EU", "UN", "DNA", "CEO", "AM", "PM", "ID",
-            "DJ", "NYC", "LA", "BBC", "CNN", "IQ", "GPS", "PC", "AI", "ATM", "SUV", "MRI", "ER", "ICU",
-            "CPR", "PR", "HR", "IT", "VIP", "RSVP", "ASAP", "NASA", "FAQ", "PS", "II", "III", "IV",
+# Words in capitals that stay capitals. Other CAPS words are spoken as normal words.
+ACRONYMS = {"OK", "TV", "SNCF", "RATP", "RER", "TGV", "EDF", "PDG", "ADN", "ONU", "UE", "USA", "SDF",
+            "SMS", "GPS", "PC", "IRM", "CHU", "CIA", "FBI", "VIP", "DRH", "BD", "CV", "II", "III", "IV",
             "VI", "VII", "VIII", "IX", "XI", "XII"}
-CAPS_WORD = re.compile(r"(?<![\w'’])[A-Z][A-Z'’]*[A-Z](?![\w'’])")
+_UP = "A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ"
+CAPS_WORD = re.compile(rf"(?<!\w)[{_UP}]{{2,}}(?!\w)")
 
 
 def strip_marks(s: str) -> str:
@@ -143,25 +148,23 @@ def strip_marks(s: str) -> str:
 
 
 def markdown_emphasis(line: str) -> str:
-    """*word*, **word**, _word_ -> emphasis markers (a '* * *' scene break is left alone)."""
     return _MD_EMPH.sub(lambda m: f"{EM_OPEN}{m.group(2)}{EM_CLOSE}", line)
 
 
 def mark_caps(sent: str) -> str:
-    """A single SHOUTED word inside a normal sentence is emphasised."""
-    return CAPS_WORD.sub(lambda m: m.group(0) if m.group(0) in ACRONYMS
-                         else f"{EM_OPEN}{m.group(0)}{EM_CLOSE}", sent)
+    """A single CAPS word is emphasised (but never split right after an apostrophe: L'AMOUR)."""
+    return CAPS_WORD.sub(
+        lambda m: m.group(0) if m.group(0) in ACRONYMS or sent[:m.start()].endswith(("'", "’"))
+        else f"{EM_OPEN}{m.group(0)}{EM_CLOSE}", sent)
 
 
 def speakable(s: str) -> str:
-    """Text actually sent to the voice: no markers, CAPS words in lower case."""
     s = strip_marks(s)
     return CAPS_WORD.sub(lambda m: m.group(0) if m.group(0) in ACRONYMS else m.group(0).lower(), s)
 
 
 def emphasis_pieces(sent: str, emph: bool) -> tuple[list[tuple[str, bool]], bool]:
-    """Split a sentence into (text, emphasised) pieces. `emph` is the state carried
-    over from the previous sentence (italics can span sentences)."""
+    """Split a sentence into (text, emphasised) pieces; `emph` carries italics across sentences."""
     raw: list[list] = []
     buf: list[str] = []
     for ch in sent:
@@ -180,7 +183,7 @@ def emphasis_pieces(sent: str, emph: bool) -> tuple[list[tuple[str, bool]], bool
     out: list[list] = []
     prefix = ""
     for text, e in raw:
-        if not re.search(r"\w", text):                 # bare punctuation/space: glue to a neighbour
+        if not re.search(r"\w", text):
             if out:
                 out[-1][0] += text
             else:
@@ -191,46 +194,48 @@ def emphasis_pieces(sent: str, emph: bool) -> tuple[list[tuple[str, bool]], bool
         else:
             out.append([prefix + text, e])
         prefix = ""
-    pieces = [(t.strip(), e) for t, e in out if t.strip()]
-    return pieces, emph
+    return [(t.strip(), e) for t, e in out if t.strip()], emph
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  Text helpers: quotes, sentences
-# ════════════════════════════════════════════════════════════════════════════
+# ═══════════ Quotes, dialogue, sentences ═══════════
 OPEN_Q, CLOSE_Q = "“«„", "”»"
 
 
-@dataclass
-class Seg:
-    is_quote: bool
-    s: int
-    e: int
-
-
-def split_segments(text: str) -> list[Seg]:
-    segs: list[Seg] = []
+def split_quotes(text: str) -> list[tuple[bool, str]]:
+    segs: list[tuple[bool, str]] = []
     in_q, start = False, 0
     for i, ch in enumerate(text):
         if not in_q:
             if ch in OPEN_Q or ch == '"':
-                if i > start:
-                    segs.append(Seg(False, start, i))
+                segs.append((False, text[start:i]))
                 start, in_q = i + 1, True
         elif ch in CLOSE_Q or ch == '"':
-            segs.append(Seg(True, start, i))
+            segs.append((True, text[start:i]))
             start, in_q = i + 1, False
-    if start < len(text):
-        segs.append(Seg(in_q, start, len(text)))
-    for sg in segs:
-        if sg.is_quote and not re.search(r"\w", text[sg.s:sg.e]):
-            sg.is_quote = False
+    segs.append((in_q, text[start:]))
     return segs
 
 
-ABBREV = {"mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "mt", "vs", "etc", "inc", "ltd", "co", "gen",
-          "col", "capt", "lt", "sgt", "rev", "hon", "no", "fig", "vol", "e.g", "i.e"}
-SENT_END = re.compile(r"[.!?…]+[\"'”’)\]\x01\x02]*\s+")
+def dialogue_parts(text: str) -> list[tuple[bool, str]]:
+    """-> [(is_speech, fragment)], handling guillemets, dash dialogue and incises."""
+    if strip_marks(text).lstrip().startswith(DASHES):
+        raw = [(True, re.sub(r"^([\x01\x02\s]*)[—–―]\s*", r"\1", text))]
+    else:
+        raw = split_quotes(text)
+    out: list[tuple[bool, str]] = []
+    for quote, frag in raw:
+        pos = 0
+        if quote:
+            for m in INCISE.finditer(frag):
+                out += [(True, frag[pos:m.start()]), (False, m.group(0))]
+                pos = m.end()
+        out.append((quote, frag[pos:]))
+    return [(q, f.strip()) for q, f in out if re.search(r"\w", f)]
+
+
+ABBREV = {"m", "mm", "mme", "mmes", "mlle", "dr", "pr", "st", "ste", "etc", "cf", "ex", "env", "av",
+          "bd", "vol", "fig"}
+SENT_END = re.compile(r"[.!?…]+(?:[\"'”’)\]\x01\x02]|[ \u00a0\u202f]?»)*\s+")
 
 
 def sentence_spans(text: str) -> list[tuple[int, int]]:
@@ -258,11 +263,9 @@ def sentence_spans(text: str) -> list[tuple[int, int]]:
     return out
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  Reading the book (.epub / .docx / .txt)
-# ════════════════════════════════════════════════════════════════════════════
+# ═══════════ Reading the book (.epub / .docx / .txt) ═══════════
 def decode_text(data: bytes) -> str:
-    for enc in ("utf-8", "utf-8-sig", "mac_roman", "cp1252"):
+    for enc in ("utf-8-sig", "cp1252", "mac_roman"):
         try:
             return data.decode(enc)
         except UnicodeDecodeError:
@@ -271,7 +274,7 @@ def decode_text(data: bytes) -> str:
 
 
 class _HTMLText(HTMLParser):
-    """Turns an (X)HTML chapter file into plain text lines (italic/bold kept as markers)."""
+    """Turns an (X)HTML chapter file into text lines (italic/bold kept as markers)."""
     BLOCK = {"p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr",
              "section", "blockquote", "pre"}
     EMPH = {"i", "em", "b", "strong"}
@@ -287,7 +290,7 @@ class _HTMLText(HTMLParser):
         elif self.skip:
             return
         elif tag == "hr":
-            self.out.append("\n* * *\n")                 # scene break
+            self.out.append("\n* * *\n")
         elif tag in self.BLOCK:
             self.out.append("\n")
         elif tag in self.EMPH:
@@ -305,7 +308,8 @@ class _HTMLText(HTMLParser):
 
     def handle_data(self, data):
         if not self.skip:
-            self.out.append(re.sub(r"\s+", " ", data))
+            # keep non-breaking spaces, common before French punctuation
+            self.out.append(re.sub(r"[ \t\r\n]+", " ", data))
 
     def lines(self) -> list[str]:
         return [ln.strip() for ln in "".join(self.out).split("\n")]
@@ -343,7 +347,6 @@ def read_epub(data: bytes) -> list[str]:
 
 
 def docx_paragraph_text(p) -> str:
-    """Paragraph text with italic/bold runs wrapped in emphasis markers."""
     runs = p.runs
     if not any((r.italic or r.bold) and r.text.strip() for r in runs):
         return p.text
@@ -357,12 +360,11 @@ def docx_paragraph_text(p) -> str:
 
 
 def read_lines(path: Path) -> tuple[list[str], bool]:
-    """Return (lines, line_mode). line_mode=True means every line is its own paragraph;
-    False means paragraphs are separated by blank lines."""
+    """Return (lines, line_mode). line_mode=True means every line is its own paragraph."""
     data = path.read_bytes()
     if data[:2] == b"PK":                                     # zip: .epub or .docx
         names = zipfile.ZipFile(io.BytesIO(data)).namelist()
-        if "META-INF/container.xml" in names:                 # EPUB
+        if "META-INF/container.xml" in names:
             return [markdown_emphasis(ln) for ln in read_epub(data)], True
         import docx
         d = docx.Document(io.BytesIO(data))
@@ -377,32 +379,38 @@ def read_lines(path: Path) -> tuple[list[str], bool]:
     return [markdown_emphasis(ln) for ln in lines], blank < 0.2 * max(1, nonblank)
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  Finding chapters
-# ════════════════════════════════════════════════════════════════════════════
-_UNITS = "one|two|three|four|five|six|seven|eight|nine"
-_TEENS = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
-_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
-_NUMWORD = rf"(?:{_TEENS}|(?:{_TENS})(?:[- ](?:{_UNITS}))?|{_UNITS}|hundred)"
+# ═══════════ Finding chapters ═══════════
+_ATOM = (r"(?:une|un|premier|première|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|"
+         r"quatorze|quinze|seize|vingts|vingt|trente|quarante|cinquante|soixante|cents|cent)")
+_NUMWORD = rf"(?:{_ATOM}(?:(?:-| )(?:et(?:-| ))?{_ATOM})*)"
 _ROMAN = r"(?=[ivxlcdm])m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})"
 
-# "Chapter Notes", "Chapter Mix" etc. are NOT headings: only a real number
-# (digits, roman numeral or number word) may follow "Chapter" / "Part".
+# Only a real number may follow "Chapitre" / "Partie".
 HEADING_RE = re.compile(
-    rf"^\s*(?P<label>(?:chapter|part)\s+(?:\d+|{_ROMAN}|{_NUMWORD})|prologue|epilogue|interlude)\b(?P<rest>.*)$",
+    rf"^\s*(?P<label>(?:chapitre|partie)\s+(?:1er|1re|\d+|{_NUMWORD}|{_ROMAN})|prologue|[ée]pilogue|interlude)"
+    rf"\b(?P<rest>.*)$",
     re.I,
 )
-# what may follow the chapter number:  D | H | - D | (D) | : H - Title
+# what may follow the chapter number:  D | H | - D | (D) | : H - Titre
 MARK_RE = re.compile(
-    r"^[\s\-–—:.,(\[]*(?P<side>[DH])(?![A-Za-z0-9])[\s)\]]*(?:[\-–—:.]\s*(?P<title>.*))?$",
+    r"^[\s\-–—:.,(\[]*(?P<side>[DH])(?![A-Za-zÀ-ÿ0-9])[\s)\]]*(?:[\-–—:.]\s*(?P<title>.*))?$",
     re.I,
 )
 # label lines copied from fanfiction sites that should not be read aloud
 SKIP_RE = re.compile(
-    r"^(?:(?:chapter\s+)?(?:end\s+)?notes?\s*:?|see the end of the chapter for more notes\.?|"
-    r"chapter text\s*:?|work text\s*:?)\s*$",
+    r"^(?:notes?(?:\s+(?:de\s+(?:fin|l['’]auteur)|du\s+chapitre))?\s*:?|"
+    r"(?:voir|consultez) la fin du chapitre pour (?:plus de|les) notes\.?|"
+    r"texte du chapitre\s*:?|texte de l['’](?:œuvre|oeuvre)\s*:?|"
+    r"(?:chapter|work) text\s*:?|see the end of the chapter for more notes\.?)\s*$",
     re.I,
 )
+
+
+def tidy_label(label: str) -> str:
+    first, *rest = label.split()
+    rest = [w.upper() if re.fullmatch(_ROMAN, w, re.I) and not re.fullmatch(_NUMWORD, w, re.I)
+            else w.lower() for w in rest]
+    return " ".join([first.capitalize(), *rest])
 
 
 def parse_heading(line: str) -> tuple[str, str | None, str] | None:
@@ -413,16 +421,16 @@ def parse_heading(line: str) -> tuple[str, str | None, str] | None:
     m = HEADING_RE.match(s)
     if not m:
         return None
-    label = re.sub(r"\s+", " ", m.group("label")).strip().title()
+    label = tidy_label(m.group("label"))
     rest = m.group("rest")
     mm = MARK_RE.match(rest)
     if mm:
         return label, mm.group("side").upper(), (mm.group("title") or "").strip()
     if not rest.strip():
         return label, None, ""
-    if re.match(r"^\s*[\-–—:.]\s*\S", rest):                  # "Chapter 7: The Storm" (no letter)
+    if re.match(r"^\s*[\-–—:.]\s*\S", rest):
         return label, None, re.sub(r"^\s*[\-–—:.]\s*", "", rest).strip()
-    return None                                               # ordinary sentence that starts with "Chapter..."
+    return None
 
 
 @dataclass
@@ -458,7 +466,7 @@ def parse_book(lines: list[str], line_mode: bool) -> list[Chapter]:
     def ensure() -> Chapter:
         nonlocal cur
         if cur is None:
-            cur = Chapter(1, "Beginning", "", DEFAULT_SIDE, inherited=True)
+            cur = Chapter(1, "Début", "", DEFAULT_SIDE, inherited=True)
             chapters.append(cur)
         return cur
 
@@ -476,7 +484,7 @@ def parse_book(lines: list[str], line_mode: bool) -> list[Chapter]:
     for raw in lines:
         line = raw.strip()
         plain = strip_marks(line).strip()
-        if not plain:                                         # empty, or only an empty <i></i>
+        if not plain:
             flush()
             continue
         if SKIP_RE.match(plain):
@@ -492,12 +500,14 @@ def parse_book(lines: list[str], line_mode: bool) -> list[Chapter]:
             cur = Chapter(len(chapters) + 1, label, title, side, inherited)
             chapters.append(cur)
             continue
-        if line_mode:
+        if line_mode or plain.startswith(DASHES):      # a dash line always starts a new paragraph
             flush()
         buf.append(line)
+        if line_mode:
+            flush()
     flush()
 
-    for ch in chapters:                                       # tidy scene-break noise at the edges
+    for ch in chapters:
         while ch.paras and ch.paras[0].kind == "break":
             ch.paras.pop(0)
         while ch.paras and ch.paras[-1].kind == "break":
@@ -508,9 +518,7 @@ def parse_book(lines: list[str], line_mode: bool) -> list[Chapter]:
     return kept
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  Text -> speech units
-# ════════════════════════════════════════════════════════════════════════════
+# ═══════════ Text -> speech units ═══════════
 @dataclass
 class Unit:
     voice: str
@@ -521,36 +529,33 @@ class Unit:
 
 
 def paragraph_units(text: str, voice: str, rate_offset: int, flat: bool, emphasis: bool) -> list[Unit]:
-    text = re.sub(r"\x02(\s*)\x01", r"\1", text)              # "<i>a</i> <i>b</i>" -> one span
-    segs = split_segments(text) if not flat else [Seg(False, 0, len(text))]
+    text = re.sub(r"\x02(\s*)\x01", r"\1", text)
+    parts = [(False, text)] if flat else dialogue_parts(text)
     units: list[Unit] = []
-    emph = False                                              # italic state, carried across sentences
-    for i, sg in enumerate(segs):
-        frag = text[sg.s:sg.e]
-        if not re.search(r"\w", frag):
-            continue
-        last_seg = all(not re.search(r"\w", text[x.s:x.e]) for x in segs[i + 1:])
-        if sg.is_quote:
-            before = text[segs[i - 1].s:segs[i - 1].e] if i > 0 and not segs[i - 1].is_quote else ""
-            after = text[segs[i + 1].s:segs[i + 1].e] if i + 1 < len(segs) and not segs[i + 1].is_quote else ""
+    emph = False
+    for i, (is_quote, frag) in enumerate(parts):
+        last_seg = i == len(parts) - 1
+        if is_quote:
+            before = parts[i - 1][1] if i > 0 and not parts[i - 1][0] else ""
+            after = parts[i + 1][1] if not last_seg and not parts[i + 1][0] else ""
             verb = find_verb(strip_marks(before), strip_marks(after))
             base = DIALOGUE_BASE + VERB_STYLES.get(verb or "", Style())
         else:
-            base = NARRATION_BASE
+            base = Style() if flat else NARRATION_BASE
         base = base + Style(rate_offset, 0, 0)
         spans = sentence_spans(frag)
         for si, (a, b) in enumerate(spans):
             sent = frag[a:b]
             plain = strip_marks(sent)
-            st = base + (punct_style(plain) if sg.is_quote else Style())
+            st = base + (punct_style(plain) if is_quote else Style())
             last_sentence = si == len(spans) - 1
             if not last_sentence:
                 pause = 180
             elif last_seg:
-                pause = 450            # end of paragraph
+                pause = 450
             else:
-                pause = 130            # more of this paragraph follows
-            joinable = not last_sentence
+                pause = 130
+            joinable = flat or not last_sentence      # natural mode: join paragraphs too
 
             if emphasis and not flat and not is_shouted(plain):
                 sent = mark_caps(sent)
@@ -584,8 +589,8 @@ def merge_units(units: list[Unit], max_chars: int = 900) -> list[Unit]:
 
 def chapter_units(ch: Chapter, voice: str, rate_offset: int, flat: bool, emphasis: bool) -> list[Unit]:
     units: list[Unit] = []
-    if ch.label != "Beginning":                      # text before the first heading has nothing to announce
-        units.append(Unit(voice, ch.heading_text, HEADING_STYLE + Style(rate_offset, 0, 0), 900))
+    if ch.label != "Début":
+        units.append(Unit(voice, ch.heading_text, (Style() if flat else HEADING_STYLE) + Style(rate_offset, 0, 0), 900))
     for para in ch.paras:
         if para.kind == "break":
             units.append(Unit("", "", Style(), 1200))
@@ -594,9 +599,7 @@ def chapter_units(ch: Chapter, voice: str, rate_offset: int, flat: bool, emphasi
     return merge_units(units)
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  Audio synthesis / assembly (edge-tts + ffmpeg)
-# ════════════════════════════════════════════════════════════════════════════
+# ═══════════ Audio synthesis / assembly (edge-tts + ffmpeg) ═══════════
 TRIM_FILTER = ("silenceremove=start_periods=1:start_silence=0.03:start_threshold=-50dB,areverse,"
                "silenceremove=start_periods=1:start_silence=0.06:start_threshold=-50dB,areverse")
 
@@ -718,9 +721,7 @@ def make_m4b(files: list[tuple[str, Path]], out: Path, title: str, author: str, 
     list_f.unlink(missing_ok=True)
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  CLI
-# ════════════════════════════════════════════════════════════════════════════
+# ═══════════ CLI ═══════════
 def parse_ranges(spec: str | None, maxn: int) -> set[int]:
     if not spec:
         return set(range(1, maxn + 1))
@@ -767,33 +768,33 @@ def ask_for_book() -> Path:
 
 
 def print_chapters(chapters: list[Chapter], voices: dict[str, str]) -> None:
-    print(f"\n{'#':>3}  {'HEADING':<28} {'VOICE':<7} {'CHARS':>8}")
+    print(f"\n{'#':>3}  {'HEADING':<28} {'VOICE':<9} {'CHARS':>8}")
     for c in chapters:
         name = f"{c.label}{' - ' + c.title if c.title else ''}"[:28]
-        note = "  (no letter - kept previous voice)" if c.inherited and c.label != "Beginning" else ""
-        if c.label == "Beginning":
+        note = "  (no letter - kept previous voice)" if c.inherited and c.label != "Début" else ""
+        if c.label == "Début":
             note = f"  (text before the first heading - default {SIDE_NAMES[c.side]})"
-        print(f"{c.number:>3}  {name:<28} {SIDE_NAMES[c.side] + ' ' + c.side:<7} {c.chars:>8}{note}")
+        print(f"{c.number:>3}  {name:<28} {SIDE_NAMES[c.side] + ' ' + c.side:<9} {c.chars:>8}{note}")
     males = sum(1 for c in chapters if c.side == "D")
-    print(f"\n{len(chapters)} chapters: {males} male ({voices['D']}), "
-          f"{len(chapters) - males} female ({voices['H']})")
+    print(f"\n{len(chapters)} chapters: {males} with D ({voices['D']}), "
+          f"{len(chapters) - males} with H ({voices['H']})")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Book -> audiobook; each chapter heading says which of 2 voices reads it.")
+    ap = argparse.ArgumentParser(description="French book -> audiobook; each heading says which of 2 voices reads it.")
     ap.add_argument("book", nargs="?", help="book file (.epub/.txt/.docx); asked for if omitted")
     ap.add_argument("-o", "--output", help="output folder (default: <file name>_audiobook)")
     ap.add_argument("--title", default=None, help="book title for MP3 tags (default: file name)")
-    ap.add_argument("--author", default="Unknown", help="author name for MP3/M4B tags")
+    ap.add_argument("--author", default="Inconnu", help="author name for MP3/M4B tags")
     ap.add_argument("--rate", default="+0%", help="global speed offset, e.g. +10%% or -5%%")
     ap.add_argument("--bitrate", default="64k")
     ap.add_argument("--concurrency", type=int, default=5, help="parallel TTS requests (default 5)")
     ap.add_argument("--chapters", help="chapters to render, e.g. 1-3,7")
     ap.add_argument("--m4b", action="store_true", help="also build a single .m4b with chapter markers")
     ap.add_argument("--swap", action="store_true", help="swap the voices: D = female, H = male")
-    ap.add_argument("--flat", action="store_true", help="no special delivery for dialogue (read everything evenly)")
-    ap.add_argument("--no-emphasis", action="store_true",
-                    help="don't stress italic/bold/*marked*/CAPS words (smoothest, flattest reading)")
+    ap.add_argument("--expressive", action="store_true",
+                    help="change speed/pitch/volume for headings, dialogue and emphasis (default: voice untouched)")
+    ap.add_argument("--no-emphasis", action="store_true", help="with --expressive: don't stress words")
     ap.add_argument("--overwrite", action="store_true", help="re-render chapters whose MP3 already exists")
     ap.add_argument("--dry-run", action="store_true", help="only show the chapters and their voices")
     args = ap.parse_args()
@@ -818,8 +819,8 @@ def main() -> None:
     chapters = parse_book(lines, line_mode)
     if not chapters:
         sys.exit("No text found in the book.")
-    if len(chapters) == 1 and chapters[0].label == "Beginning":
-        print("! No chapter headings like 'Chapter 1 D' / 'Chapter 2 H' were found - "
+    if len(chapters) == 1 and chapters[0].label == "Début":
+        print("! No chapter headings like 'Chapitre 1 D' / 'Chapitre 2 H' were found - "
               f"the whole book will be read in the {SIDE_NAMES[DEFAULT_SIDE]} voice.")
     print_chapters(chapters, voices)
     if args.dry_run:
@@ -842,11 +843,13 @@ def main() -> None:
                 continue
             name = ch.label + (f" {ch.title}" if ch.title else "")
             path = out_dir / f"{ch.number:03d} - {safe_name(name)} {ch.side}.mp3"
+            voice = voices[ch.side]
+            who = "male" if voice == MALE_VOICE else "female"
             if path.exists() and not args.overwrite:
-                print(f"[{ch.number}/{len(chapters)}] {name} ({SIDE_NAMES[ch.side]})  (exists, skipped)")
+                print(f"[{ch.number}/{len(chapters)}] {name} ({who})  (exists, skipped)")
             else:
-                print(f"[{ch.number}/{len(chapters)}] {name} ({SIDE_NAMES[ch.side]})")
-                units = chapter_units(ch, voices[ch.side], rate_offset, args.flat, emphasis)
+                print(f"[{ch.number}/{len(chapters)}] {name} ({who})")
+                units = chapter_units(ch, voice, rate_offset, not args.expressive, emphasis)
                 meta = {"album": title, "artist": args.author, "genre": "Audiobook",
                         "title": name, "track": str(ch.number)}
                 await render_chapter(units, path, cache, sem, args.bitrate, meta)
